@@ -107,6 +107,3 @@ Tài liệu kỹ thuật trong thư mục `docs/`:
 - [Cấu trúc dự án](docs/01_CAU_TRUC_DU_AN.md)
 - [Luồng xử lý mô phỏng](docs/02_LUONG_XU_LY.md)
 - [Các hàm cần đối chiếu với mã nguồn](docs/03_BANG_HAM_QUAN_TRONG.md)
-- [Giải thích toàn bộ công thức ITS từ con số 0](docs/04_GIAI_THICH_CONG_THUC_TU_CON_SO_0.md)
-- [Câu hỏi ôn vấn đáp](docs/05_HUONG_DAN_VAN_DAP.md)
-- [Đối chiếu nội dung báo cáo](docs/08_DE_XUAT_SUA_BAO_CAO.md)
