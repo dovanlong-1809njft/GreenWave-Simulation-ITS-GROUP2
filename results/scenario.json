@@ -1,0 +1,30 @@
+{
+  "phien_ban": 1,
+  "cau_hinh": {
+    "L_khoang_cach_m": [
+      500.0,
+      500.0,
+      500.0
+    ],
+    "V_thiet_ke_ms": 10.0,
+    "G_xanh_s": 40.0,
+    "Y_vang_s": 3.0,
+    "R_do_s": 77.0,
+    "C_chu_ky_s": 120.0,
+    "dt_s": 0.05,
+    "L_v_chieu_dai_xe_m": 4.5,
+    "gap_an_toan_m": 2.5,
+    "T_mo_phong_s": 600.0,
+    "t_xuat_phat_s": 0.0
+  },
+  "che_do": "MOT_XE",
+  "phuong_an": "LAN_SONG_XANH",
+  "muc_luu_luong": "THAP",
+  "q_in_xe_h": null,
+  "Offset_ABCD_s": [
+    0.0,
+    50.0,
+    100.0,
+    30.0
+  ]
+}

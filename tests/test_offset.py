@@ -1,25 +1,17 @@
-import sys
 import unittest
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from greenwave.algorithms.offset import corridor_offsets, travel_time_seconds
-
+from config.settings import Settings
+from core.offset_calculator import calculate_offsets
 
 class OffsetTests(unittest.TestCase):
-    def test_travel_time(self):
-        self.assertAlmostEqual(travel_time_seconds(300, 36), 30)
-
-    def test_four_junction_offsets(self):
-        self.assertEqual(corridor_offsets([300, 300, 300], 36, 120), [0, 30, 60, 90])
-
-    def test_offset_modulo_cycle(self):
-        self.assertEqual(corridor_offsets([1500], 36, 120), [0, 30])
-
-    def test_invalid_speed(self):
-        with self.assertRaises(ValueError):
-            travel_time_seconds(100, 0)
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_default_offsets(self):
+        self.assertEqual(calculate_offsets(Settings()), (0,50,100,30))
+    def test_phases_sum(self):
+        s=Settings()
+        self.assertEqual(s.cycle,120)
+        self.assertEqual(s.green+s.yellow+s.red,s.cycle)
+    def test_configuration_validation(self):
+        for kw in ({"design_speed":0},{"cycle":100},{"distances":(500,500)},
+                   {"dt":1},{"departure":-1},{"duration":float("nan")},{"safe_gap":-1}):
+            with self.subTest(kw=kw), self.assertRaises(ValueError): Settings(**kw)
+    def test_custom_configuration(self):
+        self.assertEqual(calculate_offsets(Settings(design_speed=20)), (0,25,50,75))

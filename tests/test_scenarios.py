@@ -1,150 +1,87 @@
-"""Bảo toàn nhu cầu, tính công bằng, chống ghi đè và kiểm tra xe chưa hoàn tất."""
-import copy
-import json
-import hashlib
-import zipfile
-from pathlib import Path
-import shutil
-import sys
-import tempfile
 import unittest
-import xml.etree.ElementTree as ET
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from greenwave.simulation.scenarios import settings,schedule,build,verify_files,route_path,scenario_path,route_tree,xml_bytes
-from greenwave.simulation.experiments import state_counts,run_case,check_seal,digest_bytes
-from greenwave.simulation.model import binary
-from greenwave.simulation.scenario_audit import audit_batch
-ROOT=Path(__file__).resolve().parents[1]
-FIXTURES=['config/network.json','config/signals.json','config/stage4-experiments.json',
-          'simulation/network/generated/corridor.net.xml','simulation/routes/source/sample.rou.xml',
-          'simulation/signals/fixed.add.xml','simulation/signals/baseline.add.xml','simulation/signals/greenwave.add.xml',
-          'simulation/scenarios/sample.sumocfg','simulation/scenarios/baseline.sumocfg','simulation/scenarios/greenwave.sumocfg']
-
-
-def fixture(root):
-    for n in FIXTURES:
-        p=root/n;p.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(ROOT/n,p)
-    build(root,seeds=[11])
-
+import tempfile
+from pathlib import Path
+from config.settings import Settings
+from core.simulation_engine import SimulationEngine
+from scenarios.scenario_manager import save_scenario, load_scenario
+from analytics.traffic_analyzer import summarize
 
 class ScenarioTests(unittest.TestCase):
-    def test_three_levels_and_both_plans(self):
-        report=verify_files(ROOT,seeds=[11])
-        self.assertEqual([r['level'] for r in report],['low','medium','high'])
-        self.assertEqual([r['priority_measurement'] for r in report],[300,600,900])
-        self.assertEqual([r['requested_total'] for r in report],[1297,1622,1947])
-        self.assertTrue(all(r['pair_uses_same_route'] for r in report))
-
-    def test_seed_reproducible_and_different(self):
-        c=settings(ROOT)
-        self.assertEqual(schedule(c,'high',11),schedule(c,'high',11))
-        self.assertNotEqual(schedule(c,'high',11),schedule(c,'high',22))
-
-    def test_background_same_across_levels(self):
-        c=settings(ROOT)
-        self.assertEqual([x for x in schedule(c,'low',11) if not x['priority']],
-                         [x for x in schedule(c,'high',11) if not x['priority']])
-
-    def test_unique_ids_order_time_windows(self):
-        c=settings(ROOT)
-        for level in ['low','medium','high']:
-            r=schedule(c,level,11)
-            self.assertEqual(len(r),len(set(x['id'] for x in r)))
-            self.assertEqual(r,sorted(r,key=lambda x:(x['planned_depart_s'],x['id'])))
-            self.assertTrue(all(0<=x['planned_depart_s']<3900 for x in r))
-            self.assertTrue(all((x['planned_depart_s']<300)==(x['cohort']=='warmup') for x in r))
-
-    def test_no_source_files_modified_and_idempotent_build(self):
+    def test_same_input_schedule(self):
+        a=SimulationEngine(mode="MULTI",scenario="BASELINE",flow="HIGH").run()
+        b=SimulationEngine(mode="MULTI",scenario="GREEN_WAVE",flow="HIGH").run()
+        self.assertEqual(a.requested,b.requested)
+        self.assertEqual(a.settings,b.settings)
+        va={v.id:v.scheduled for v in a.active+a.completed}
+        vb={v.id:v.scheduled for v in b.active+b.completed}
+        for i in va.keys() & vb.keys(): self.assertEqual(va[i],vb[i])
+    def test_reproducible(self):
+        self.assertEqual(summarize(SimulationEngine(mode="MULTI").run()),summarize(SimulationEngine(mode="MULTI").run()))
+    def test_playback_fps_independent(self):
+        a=SimulationEngine(Settings(duration=20)); b=SimulationEngine(Settings(duration=20))
+        a.paused=b.paused=False
+        for _ in range(1200): a.advance(1/60,1)
+        for _ in range(60): b.advance(1/30,10)
+        self.assertEqual(a.time,b.time)
+        self.assertEqual(a.active,b.active)
+    def test_pause_resume(self):
+        e=SimulationEngine(); e.advance(2,5)
+        self.assertEqual(e.time,0)
+        e.paused=False; e.advance(2,5)
+        self.assertEqual(e.time,10)
+        e.paused=True; e.advance(2,5)
+        self.assertEqual(e.time,10)
+    def test_save_load_custom(self):
+        import json
         with tempfile.TemporaryDirectory() as d:
-            r=Path(d);fixture(r)
-            before={n:(r/n).read_bytes() for n in FIXTURES}
-            first=build(r,seeds=[11]);hashes={n:(r/n).read_bytes() for n in first}
-            build(r,seeds=[11])
-            self.assertEqual(before,{n:(r/n).read_bytes() for n in FIXTURES})
-            self.assertEqual(hashes,{n:(r/n).read_bytes() for n in first})
-
-    def test_conflict_refuses_all_writes(self):
+            e=SimulationEngine(Settings(design_speed=12,duration=200),"MULTI","BASELINE","HIGH")
+            p=Path(d)/"scenario.json"; save_scenario(p,e)
+            saved=json.loads(p.read_text(encoding="utf-8"))
+            self.assertEqual(saved["che_do"],"NHIEU_XE")
+            self.assertEqual(saved["phuong_an"],"DONG_PHA_BASELINE")
+            self.assertEqual(saved["muc_luu_luong"],"CAO")
+            self.assertEqual(saved["q_in_xe_h"],1800)
+            self.assertEqual(saved["Offset_ABCD_s"],[0.0,0.0,0.0,0.0])
+            self.assertEqual(saved["cau_hinh"]["V_thiet_ke_ms"],12)
+            f=SimulationEngine(*load_scenario(p))
+            self.assertEqual((f.settings,f.mode,f.scenario,f.flow),(e.settings,e.mode,e.scenario,e.flow))
+            self.assertEqual(summarize(e.run()),summarize(f.run()))
+            # Kiểm tra tương thích ngược khi tải file JSON tiếng Việt cũ và tiếng Anh cũ.
+            legacy_vi=Path(d)/"legacy_vi.json"
+            legacy_vi.write_text(json.dumps({
+                "phien_ban":1,"che_do":"NHIEU_XE","phuong_an":"DONG_PHA_BASELINE","luu_luong":"CAO",
+                "cau_hinh":{"khoang_cach_m":[500.0,500.0,500.0],"van_toc_thiet_ke_ms":12,"den_xanh_s":40.0,
+                            "den_vang_s":3.0,"den_do_s":77.0,"chu_ky_s":120.0,"buoc_thoi_gian_dt_s":0.05,
+                            "chieu_dai_xe_m":4.5,"khoang_ho_an_toan_m":2.5,"thoi_luong_mo_phong_s":200,
+                            "thoi_diem_xuat_phat_s":0.0}
+            }),encoding="utf-8")
+            fv=SimulationEngine(*load_scenario(legacy_vi))
+            self.assertEqual((fv.settings,fv.mode,fv.scenario,fv.flow),(e.settings,e.mode,e.scenario,e.flow))
+            legacy=Path(d)/"legacy.json"
+            legacy.write_text(json.dumps({"version":1,"settings":e.settings.to_dict(),"mode":"MULTI","scenario":"BASELINE","flow":"HIGH"}),encoding="utf-8")
+            g=SimulationEngine(*load_scenario(legacy))
+            self.assertEqual((g.settings,g.mode,g.scenario,g.flow),(e.settings,e.mode,e.scenario,e.flow))
+    def test_load_invalid(self):
         with tempfile.TemporaryDirectory() as d:
-            r=Path(d);fixture(r)
-            missing=r/scenario_path('low','baseline',11);missing.unlink()
-            conflict=r/route_path('high',11);conflict.write_text('user content')
-            with self.assertRaises(ValueError):build(r,seeds=[11])
-            self.assertFalse(missing.exists());self.assertEqual(conflict.read_text(),'user content')
+            p=Path(d)/"bad.json"
+            for text in ('{}','not json','{"version": 2}'):
+                p.write_text(text)
+                with self.assertRaises(ValueError): load_scenario(p)
+    def test_invalid_choices(self):
+        for kw in ({"mode":"bad"},{"scenario":"bad"},{"flow":"bad"}):
+            with self.assertRaises(ValueError): SimulationEngine(**kw)
 
-    def test_duplicate_vehicle_or_bad_route_rejected(self):
-        with tempfile.TemporaryDirectory() as d:
-            r=Path(d);fixture(r)
-            p=r/route_path('low',11);tree=ET.parse(p)
-            tree.getroot().append(copy.deepcopy(tree.getroot().find('vehicle')));tree.write(p)
-            with self.assertRaises(ValueError):verify_files(r,['low'],[11])
-
-    def test_config_fairness_and_seed_mismatch(self):
-        with tempfile.TemporaryDirectory() as d:
-            r=Path(d);fixture(r)
-            p=r/scenario_path('low','greenwave',11);tree=ET.parse(p)
-            tree.getroot().find('random_number/seed').set('value','22');tree.write(p)
-            with self.assertRaises(ValueError):verify_files(r,['low'],[11])
-
-    def test_pending_and_cohort_boundaries(self):
-        rows=[{'planned_depart_s':299,'actual_depart_s':300,'arrival_s':400},
-              {'planned_depart_s':300,'actual_depart_s':None,'arrival_s':None},
-              {'planned_depart_s':0,'actual_depart_s':0,'arrival_s':299}]
-        self.assertEqual(state_counts(rows,300),{'requested':2,'departed':1,'arrived':1,'pending':1,'running':0})
-        self.assertEqual(state_counts(rows,3900),{'requested':3,'departed':2,'arrived':2,'pending':1,'running':0})
-
-    def test_invalid_seed_and_rate_rejected(self):
-        c=settings(ROOT)
-        with self.assertRaises(ValueError):schedule(c,'low',True)
-        with self.assertRaises(ValueError):schedule(c,'invalid',11)
-
-    def test_output_directory_never_overwritten(self):
-        with tempfile.TemporaryDirectory() as d:
-            out=Path(d)/'existing';out.mkdir();sentinel=out/'user.txt';sentinel.write_text('keep')
-            with self.assertRaises(FileExistsError):run_case(ROOT,'low','baseline',11,out)
-            self.assertEqual(sentinel.read_text(),'keep')
-
-    def test_sealed_output_tampering_is_detected(self):
-        with tempfile.TemporaryDirectory() as d:
-            p=Path(d)/'sealed.zip'
-            csv=b'id,value\na,1\n'
-            meta={'status':'completed','input_sha256':{},'output_structural_sha256':{'vehicles.csv':hashlib.sha256(csv).hexdigest()}}
-            def write(data):
-                with zipfile.ZipFile(p,'w') as z:
-                    z.writestr('run.json',json.dumps(meta));z.writestr('validation.json','{}');z.writestr('vehicles.csv',data)
-            write(csv);check_seal(p)
-            write(b'id,value\na,2\n')
-            with self.assertRaises(ValueError):check_seal(p)
-
-    def test_incomplete_metadata_is_rejected(self):
-        with tempfile.TemporaryDirectory() as d:
-            p=Path(d)/'sealed.zip'
-            with zipfile.ZipFile(p,'w') as z:z.writestr('run.json','{"status":"started"}')
-            with self.assertRaises(ValueError):check_seal(p)
-
-    def test_xml_hash_excludes_comment_not_traffic_duration(self):
-        a=b'<tripinfos><!-- run 1 --><tripinfo id="x" duration="2"/></tripinfos>'
-        b=b'<tripinfos><!-- run 2 --><tripinfo duration="2" id="x"/></tripinfos>'
-        c=b'<tripinfos><tripinfo id="x" duration="3"/></tripinfos>'
-        self.assertEqual(digest_bytes('trips.xml',a),digest_bytes('trips.xml',b))
-        self.assertNotEqual(digest_bytes('trips.xml',a),digest_bytes('trips.xml',c))
-
-    def test_real_sumo_low_and_short_drain_high(self):
-        try:binary('sumo')
-        except FileNotFoundError:self.skipTest('SUMO chưa có, chưa kiểm thử tích hợp GĐ4')
-        with tempfile.TemporaryDirectory(prefix='stage4 test ') as d:
-            r=Path(d)/'project';fixture(r)
-            low=run_case(r,'low','baseline',11,Path(d)/'low output')
-            self.assertEqual(low['arrived_end'],1297);self.assertEqual(low['collisions'],0)
-            p=r/'config/stage4-experiments.json';c=json.loads(p.read_text());c['drain_s']=1;p.write_text(json.dumps(c))
-            # Dùng bộ file sinh riêng cho drain ngắn; không ghi đè cấu hình mẫu cũ.
-            for level in ['low','medium','high']:
-                for plan in ['baseline','greenwave']:(r/scenario_path(level,plan,11)).unlink()
-            build(r,seeds=[11])
-            high=run_case(r,'high','baseline',11,Path(d)/'high output')
-            self.assertTrue(high['incomplete_end']);self.assertGreater(high['pending_end']+high['running_end'],0)
-            self.assertEqual(high['snapshots']['all']['3901']['requested'],1947)
-            self.assertEqual(sum(high['snapshots']['all']['3901'][k] for k in ['arrived','pending','running']),1947)
-            with (Path(d)/'high output/vehicles.csv').open() as f:
-                self.assertIn('not_departed',f.read())
-
-if __name__=='__main__':unittest.main()
+    def test_fractional_duration(self):
+        e=SimulationEngine(Settings(duration=1.023)).run()
+        self.assertEqual(e.time,1.023)
+        self.assertAlmostEqual(e.active[0].x,10.23)
+        for wall, playback in [(1.023,1),(.1023,10)]:
+            live=SimulationEngine(Settings(duration=1.023))
+            live.paused=False
+            live.advance(wall,playback)
+            self.assertTrue(live.done)
+            self.assertEqual(live.time,e.time)
+            self.assertEqual(live.active,e.active)
+        for value in (float("nan"),float("inf")):
+            with self.assertRaises(ValueError): live.advance(value)
+            with self.assertRaises(ValueError): live.advance(1,value)

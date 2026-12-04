@@ -1,0 +1,77 @@
+{
+  "source_sha256": "e543736477d69123bb07df65bb04401ea19fc1c65ede99f4892dc65148486eeb",
+  "method": "Canvas.toDataURL; drawing functions only; vehicle scale16; signal scale8; transparent canvas",
+  "assets": [
+    {
+      "name": "sedan.png",
+      "width": 416,
+      "height": 288,
+      "front_px": 352,
+      "center_y_px": 144
+    },
+    {
+      "name": "sedan_brake.png",
+      "width": 416,
+      "height": 288,
+      "front_px": 352,
+      "center_y_px": 144
+    },
+    {
+      "name": "suv.png",
+      "width": 464,
+      "height": 304,
+      "front_px": 400,
+      "center_y_px": 152
+    },
+    {
+      "name": "suv_brake.png",
+      "width": 464,
+      "height": 304,
+      "front_px": 400,
+      "center_y_px": 152
+    },
+    {
+      "name": "mini_bus.png",
+      "width": 544,
+      "height": 320,
+      "front_px": 480,
+      "center_y_px": 160
+    },
+    {
+      "name": "mini_bus_brake.png",
+      "width": 544,
+      "height": 320,
+      "front_px": 480,
+      "center_y_px": 160
+    },
+    {
+      "name": "motorcycle.png",
+      "width": 320,
+      "height": 256,
+      "front_px": 256,
+      "center_y_px": 128
+    },
+    {
+      "name": "motorcycle_brake.png",
+      "width": 320,
+      "height": 256,
+      "front_px": 256,
+      "center_y_px": 128
+    },
+    {
+      "name": "signal_red.png",
+      "width": 528,
+      "height": 208
+    },
+    {
+      "name": "signal_yellow.png",
+      "width": 528,
+      "height": 208
+    },
+    {
+      "name": "signal_green.png",
+      "width": 528,
+      "height": 208
+    }
+  ]
+}

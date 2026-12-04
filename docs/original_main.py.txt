@@ -1,0 +1,359 @@
+
+import pygame
+import sys
+
+# 1. KHOI TAO PYGAME
+
+pygame.init()
+
+WIDTH = 1000
+HEIGHT = 560
+
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption("Mo phong lan song xanh - 4 giao lo")
+
+clock = pygame.time.Clock()
+
+# Mau sac
+WHITE = (255, 255, 255)
+BLACK = (20, 20, 20)
+GRAY = (90, 90, 90)
+DARK_GRAY = (45, 45, 45)
+GREEN = (0, 220, 70)
+YELLOW = (255, 210, 0)
+RED = (240, 40, 40)
+BLUE = (30, 130, 255)
+ORANGE = (255, 150, 0)
+
+font = pygame.font.SysFont("Arial", 20)
+small_font = pygame.font.SysFont("Arial", 15)
+title_font = pygame.font.SysFont("Arial", 27, bold=True)
+
+# 2. THONG SO HE THONG
+
+NUM_INTERSECTIONS = 4
+
+DISTANCE = 500             # Khoang cach (m)
+VELOCITY = 10              # Van toc (m/s)
+
+GREEN_TIME = 40            # Thoi gian den xanh
+YELLOW_TIME = 3            # Thoi gian den vang
+RED_TIME = 77              # Thoi gian den do
+
+CYCLE_TIME = 120           # Chu ky den
+
+TRAVEL_TIME = DISTANCE / VELOCITY
+
+# Thoi diem bat dau den xanh cua tung giao lo
+OFFSETS = [
+    0,
+    50,
+    100,
+    150
+]
+
+# Vi tri cac giao lo tren man hinh
+INTERSECTIONS = [180, 390, 600, 810]
+
+ROAD_Y = 300
+ROAD_HEIGHT = 100
+
+# Toc do mo phong:
+# 1 giay thuc = 5 giay mo phong
+simulation_speed = 5
+
+simulation_time = 0
+
+paused = False
+
+# 3. HAM XAC DINH TRANG THAI DEN
+
+def get_light_state(intersection, current_time):
+
+    offset = OFFSETS[intersection]
+
+    # Thoi gian trong chu ky cua giao lo
+    local_time = (current_time - offset) % CYCLE_TIME
+
+    if local_time < GREEN_TIME:
+        return "GREEN"
+
+    elif local_time < GREEN_TIME + YELLOW_TIME:
+        return "YELLOW"
+
+    else:
+        return "RED"
+
+def get_remaining_time(intersection, current_time):
+    offset = OFFSETS[intersection]
+
+    #Thoi gian hien tai trong chu ky
+    local_time = (current_time - offset) % CYCLE_TIME
+    if local_time < GREEN_TIME:
+        remaining = GREEN_TIME - local_time
+    elif local_time < GREEN_TIME + YELLOW_TIME:
+        remaining = GREEN_TIME + YELLOW_TIME - local_time
+    else:
+        remaining = CYCLE_TIME - local_time
+    return int(remaining + 0.999999)
+
+
+def get_light_color(state):
+
+    if state == "GREEN":
+        return GREEN
+
+    elif state == "YELLOW":
+        return YELLOW
+
+    return RED
+
+
+# 4. VE GIAO LO
+
+def draw_intersection(x, index):
+
+    # Duong giao nhau
+    pygame.draw.rect(
+        screen,
+        DARK_GRAY,
+        (x - 35, ROAD_Y - 100, 70, 300)
+    )
+
+    # Den giao thong
+    light_x = x + 48
+    light_y = ROAD_Y - 95
+
+    pygame.draw.rect(
+        screen,
+        BLACK,
+        (light_x - 5, light_y - 8, 34, 100),
+        border_radius=8
+    )
+
+    state = get_light_state(index, simulation_time)
+
+    # Ba bong den
+    colors = [
+        RED,
+        YELLOW,
+        GREEN
+    ]
+
+    for i, color in enumerate(colors):
+
+        active_color = color if (
+            (state == "RED" and i == 0)
+            or (state == "YELLOW" and i == 1)
+            or (state == "GREEN" and i == 2)
+        ) else (65, 65, 65)
+
+        pygame.draw.circle(
+            screen,
+            active_color,
+            (light_x + 12, light_y + 12 + i * 28),
+            10
+        )
+
+    # Ten giao lo
+    name = font.render(
+        f"Giao lo {'ABCD'[index]}",
+        True,
+        WHITE
+    )
+
+    screen.blit(name, (x - 45, ROAD_Y - 140))
+
+    # Trang thai den
+    status = small_font.render(
+        state,
+        True,
+        get_light_color(state)
+    )
+
+    screen.blit(status, (x - 15, ROAD_Y + 115))
+
+    #Tinh thoi gian dem nguoc
+    remaining = get_remaining_time(
+        index,
+        simulation_time
+    )
+    #Hien thi thoi gian dem nguoc
+    countdown_text = font.render(
+        f"{remaining}s",
+        True,
+        YELLOW
+    )
+    screen.blit(
+        countdown_text,
+        (light_x - 5, light_y + 105)
+    )
+
+
+# 5. VE XE
+def draw_car():
+
+    x_start = INTERSECTIONS[0]
+
+    # Tinh vi tri xe theo thoi gian mo phong
+    distance_ratio = simulation_time / TRAVEL_TIME
+
+    x = x_start + distance_ratio * (
+        INTERSECTIONS[1] - INTERSECTIONS[0]
+    )
+
+    # Cho xe tiep tuc di qua giao lo D
+    # Sau khi qua D, xe tiep tuc di ra khoi man hinh
+    car_y = ROAD_Y + 35
+
+    # Than xe
+    pygame.draw.rect(
+        screen,
+        BLUE,
+        (int(x - 22), car_y - 15, 44, 25),
+        border_radius=7
+    )
+
+    # Kinh xe
+    pygame.draw.rect(
+        screen,
+        WHITE,
+        (int(x - 12), car_y - 12, 24, 10),
+        border_radius=3
+    )
+
+    # Banh xe
+    pygame.draw.circle(
+        screen,
+        BLACK,
+        (int(x - 13), car_y + 10),
+        6
+    )
+
+    pygame.draw.circle(
+        screen,
+        BLACK,
+        (int(x + 13), car_y + 10),
+        6
+    )
+
+    return x
+
+
+# 6. VE THONG TIN HE THONG
+def draw_information():
+
+    title = title_font.render(
+        "MO PHONG LAN SONG XANH - 4 GIAO LO",
+        True,
+        WHITE
+    )
+
+    screen.blit(title, (230, 20))
+
+    info = [
+        f"Thoi gian mo phong: {simulation_time:.1f} giay",
+        f"Van toc xe: {VELOCITY} m/s",
+        f"Chu ky den: {CYCLE_TIME} giay",
+        f"Thoi gian di chuyen giua hai giao lo: {TRAVEL_TIME:.0f} giay",
+        f"Toc do mo phong: {simulation_speed}x"
+    ]
+
+    for i, text in enumerate(info):
+
+        surface = font.render(text, True, WHITE)
+
+        screen.blit(surface, (30, 440 + i * 23))
+
+    control = small_font.render(
+        "SPACE: Tam dung | R: Khoi dong lai | UP/DOWN: Tang/giam toc do",
+        True,
+        ORANGE
+    )
+
+    screen.blit(control, (30, 535))
+
+
+# 7. VE TOAN BO HE THONG
+
+def draw_scene():
+
+    screen.fill((30, 100, 60))
+
+    # Ve duong chinh
+    pygame.draw.rect(
+        screen,
+        DARK_GRAY,
+        (0, ROAD_Y, WIDTH, ROAD_HEIGHT)
+    )
+
+    # Ve vach ke duong
+    for x in range(0, WIDTH, 60):
+
+        pygame.draw.line(
+            screen,
+            WHITE,
+            (x, ROAD_Y + ROAD_HEIGHT // 2),
+            (x + 30, ROAD_Y + ROAD_HEIGHT // 2),
+            3
+        )
+
+    # Ve 4 giao lo va den
+    for i, x in enumerate(INTERSECTIONS):
+        draw_intersection(x, i)
+
+    # Ve xe
+    draw_car()
+
+    # Ve thong tin
+    draw_information()
+
+    pygame.display.flip()
+
+
+# 8. VONG LAP CHINH
+running = True
+
+while running:
+
+    # Tinh thoi gian thuc
+    delta_time = clock.tick(60) / 1000
+
+    # Xu ly su kien
+    for event in pygame.event.get():
+
+        if event.type == pygame.QUIT:
+            running = False
+
+        if event.type == pygame.KEYDOWN:
+
+            # Tam dung / tiep tuc
+            if event.key == pygame.K_SPACE:
+                paused = not paused
+
+            # Khoi dong lai
+            if event.key == pygame.K_r:
+                simulation_time = 0
+                paused = False
+
+            # Tang toc do
+            if event.key == pygame.K_UP:
+                simulation_speed = min(
+                    simulation_speed + 1, 20
+                )
+
+            # Giam toc do
+            if event.key == pygame.K_DOWN:
+                simulation_speed = max(
+                    simulation_speed - 1, 1
+                )
+
+    # Cap nhat thoi gian mo phong
+    if not paused:
+        simulation_time += delta_time * simulation_speed
+
+    # Ve giao dien
+    draw_scene()
+
+pygame.quit()
+sys.exit()
